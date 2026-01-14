@@ -72,7 +72,12 @@ fun ChatScreen(
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             items(uiState.messages) { message ->
-                MessageBubble(message = message)
+                MessageBubble(
+                    message = message,
+                    onQuestionOptionSelected = { messageId, option ->
+                        viewModel.selectQuestionOption(messageId, option)
+                    }
+                )
             }
             
             // Индикатор загрузки

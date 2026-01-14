@@ -19,8 +19,29 @@ import ru.kalistratov.dev.mdwl.viewmodel.ChatMessage
 @Composable
 fun MessageBubble(
     message: ChatMessage,
+    onQuestionOptionSelected: ((String, ru.kalistratov.dev.mdwl.perplexity.QuestionOption) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    // Если есть интерактивный вопрос, используем QuestionCard
+    if (!message.isUser && message.interactiveQuestion != null) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.Start
+        ) {
+            QuestionCard(
+                question = message.interactiveQuestion,
+                selectedOption = message.selectedOption,
+                onOptionSelected = { option ->
+                    onQuestionOptionSelected?.invoke(message.id, option)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        return
+    }
+    
     // Если есть структурированный ответ от Perplexity, используем специальный компонент
     if (!message.isUser && message.perplexityResponse != null) {
         PerplexityResponseBubble(

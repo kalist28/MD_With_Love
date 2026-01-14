@@ -25,6 +25,28 @@ interface IPerplexityAPIService {
     suspend fun getResponse(message: String): String?
 
     /**
+     * Отправляет сообщение в Perplexity API с историей диалога и получает ответ.
+     * 
+     * Использует OpenAI-совместимый формат запросов через endpoint /chat/completions.
+     * Передает всю историю диалога для поддержания контекста.
+     * 
+     * @param message Текст текущего сообщения от пользователя
+     * @param history История предыдущих сообщений в диалоге
+     * @return Ответ от AI модели или null в случае ошибки
+     * 
+     * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
+     */
+    suspend fun getResponseWithHistory(message: String, history: List<MessageHistoryItem>): String?
+
+    /**
+     * Извлекает только JSON часть из ответа, удаляя обертки кода и текст после JSON.
+     * 
+     * @param response Полный ответ от AI
+     * @return Извлеченная JSON строка или исходная строка, если JSON не найден
+     */
+    fun extractJson(response: String): String
+
+    /**
      * Парсит JSON строку в объект PerplexityResponse.
      * 
      * Извлекает JSON из ответа, удаляя обертки кода, и десериализует в структурированный объект.
@@ -34,6 +56,17 @@ interface IPerplexityAPIService {
      * @return Объект PerplexityResponse или null в случае ошибки парсинга
      */
     fun parseResponse(response: String): PerplexityResponse?
+
+    /**
+     * Парсит JSON строку в объект InteractiveQuestionResponse.
+     * 
+     * Извлекает JSON из ответа, удаляя обертки кода, и десериализует в структурированный объект.
+     * В случае ошибки парсинга возвращает null.
+     * 
+     * @param response Полный ответ от AI или JSON строка
+     * @return Объект InteractiveQuestionResponse или null в случае ошибки парсинга
+     */
+    fun parseInteractiveQuestion(response: String): InteractiveQuestionResponse?
 
     /**
      * Закрывает HTTP клиент и освобождает ресурсы.

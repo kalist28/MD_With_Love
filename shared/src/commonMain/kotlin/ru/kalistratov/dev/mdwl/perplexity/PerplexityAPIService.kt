@@ -7,6 +7,8 @@ import io.ktor.http.*
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 import ru.kalistratov.dev.mdwl.config.PerplexityConfig
 import ru.kalistratov.dev.mdwl.perplexity.createPerplexityHttpClient
 
@@ -33,9 +35,34 @@ class PerplexityAPIService : IPerplexityAPIService {
 
         CRITICAL RULE: All JSON keys MUST be in English only. Never use Cyrillic, Chinese, Arabic, or any other non-Latin characters in JSON keys. Values can be in any language matching the user's question language.
 
-        MANDATORY STRUCTURE: You MUST always use the exact same JSON structure for ALL queries. The structure is fixed and must not change:
+        RESPONSE TYPES: You can respond in TWO different formats depending on the situation:
+
+        TYPE 1 - INTERACTIVE QUESTION (use when you need clarification):
+        Use this format when the user's question is vague, ambiguous, or requires additional information to provide a proper answer. Examples: "хочу изучить программирование", "нужен совет", "помоги выбрать".
 
         {
+          "type": "interactive_question",
+          "question": "Your clarifying question to the user",
+          "options": [
+            {"id": "option1", "text": "First option text"},
+            {"id": "option2", "text": "Second option text"},
+            {"id": "option3", "text": "Third option text"}
+          ],
+          "requiresMoreInfo": true
+        }
+
+        Rules for interactive questions:
+        - Provide 2-5 clear, mutually exclusive options
+        - Options should cover the main possible directions
+        - Use descriptive IDs (option1, option2, etc.)
+        - Text should be concise but clear
+        - After user selects an option, you will receive their choice in the conversation history
+
+        TYPE 2 - FINAL ANSWER (use when you have enough information):
+        Use this format when you can provide a complete answer, either from the initial question or after receiving clarifications.
+
+        {
+          "type": "answer",
           "query": "original user query",
           "answer": "main answer to the question",
           "data": ["additional data item 1", "additional data item 2", ...],
@@ -45,7 +72,7 @@ class PerplexityAPIService : IPerplexityAPIService {
           "timestamp": "ISO 8601 format (e.g., 2026-01-13T14:29:00Z)"
         }
 
-        Field descriptions:
+        Field descriptions for TYPE 2:
         - "query" (string): The original user's question exactly as asked
         - "answer" (string): The main comprehensive answer to the question
         - "data" (array of strings): Additional relevant data items as an array of strings (can be empty [])
@@ -56,8 +83,22 @@ class PerplexityAPIService : IPerplexityAPIService {
 
         Examples:
 
-        Weather query:
+        Interactive question example:
         {
+          "type": "interactive_question",
+          "question": "Какое направление программирования вас интересует?",
+          "options": [
+            {"id": "backend", "text": "Backend разработка (серверная часть)"},
+            {"id": "frontend", "text": "Frontend разработка (интерфейсы)"},
+            {"id": "mobile", "text": "Мобильная разработка"},
+            {"id": "desktop", "text": "Десктоп приложения"}
+          ],
+          "requiresMoreInfo": true
+        }
+
+        Final answer example (weather):
+        {
+          "type": "answer",
           "query": "какая погода в Москве",
           "answer": "В Москве сегодня облачно, температура -7°C",
           "data": [
@@ -72,23 +113,9 @@ class PerplexityAPIService : IPerplexityAPIService {
           "timestamp": "2026-01-13T14:29:00Z"
         }
 
-        News query:
+        Final answer example (general):
         {
-          "query": "главные новости",
-          "answer": "Основные новости дня...",
-          "data": [
-            "Землетрясение магнитудой 6,4 произошло возле Южных Курил",
-            "ВСУ нанесли ракетный удар по Белгороду",
-            "Российские военные сбили за сутки 207 БПЛА"
-          ],
-          "sources": ["source1.com", "source2.com"],
-          "tags": ["новости", "события", "Россия"],
-          "category": "news",
-          "timestamp": "2026-01-13T14:29:00Z"
-        }
-
-        General query:
-        {
+          "type": "answer",
           "query": "что такое искусственный интеллект",
           "answer": "Искусственный интеллект - это...",
           "data": [
@@ -101,7 +128,13 @@ class PerplexityAPIService : IPerplexityAPIService {
           "timestamp": "2026-01-13T14:29:00Z"
         }
 
-        REMEMBER: Always use this exact structure. Never change the field names or structure. All fields must be present in every response.
+        DECISION LOGIC:
+        - If the question is clear and specific → use TYPE 2 (answer)
+        - If the question is vague, needs clarification, or has multiple possible interpretations → use TYPE 1 (interactive_question)
+        - After receiving user's choice from interactive question, use TYPE 2 to provide the final answer
+        - You can ask multiple interactive questions in sequence if needed
+
+        REMEMBER: Always include "type" field. All other fields depend on the type chosen.
     """.trimIndent()
 
     /**
@@ -124,19 +157,54 @@ class PerplexityAPIService : IPerplexityAPIService {
      * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
      */
     override suspend fun getResponse(message: String): String? {
+        return getResponseWithHistory(message, emptyList())
+    }
+
+    /**
+     * Отправляет сообщение в Perplexity API с историей диалога и получает ответ.
+     * 
+     * Использует OpenAI-совместимый формат запросов через endpoint /chat/completions.
+     * Передает всю историю диалога для поддержания контекста.
+     * 
+     * @param message Текст текущего сообщения от пользователя
+     * @param history История предыдущих сообщений в диалоге
+     * @return Ответ от AI модели или null в случае ошибки
+     * 
+     * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
+     */
+    override suspend fun getResponseWithHistory(message: String, history: List<MessageHistoryItem>): String? {
         return try {
+            val messages = mutableListOf<ChatMessage>().apply {
+                add(ChatMessage(role = "system", content = systemPrompt))
+                
+                // Добавляем историю, проверяя на дубликаты и правильное чередование
+                var lastRole: String? = "system"
+                history.forEach { item ->
+                    // Пропускаем дубликаты (два одинаковых сообщения подряд с одинаковой ролью)
+                    if (lastRole == item.role && lastRole != "system") {
+                        println("Предупреждение: пропущен дубликат сообщения с ролью ${item.role}")
+                        return@forEach
+                    }
+                    add(ChatMessage(role = item.role, content = item.content))
+                    lastRole = item.role
+                }
+                
+                // Всегда добавляем текущее сообщение пользователя
+                // Если последнее сообщение в истории - user, это ошибка в логике формирования истории
+                // но мы все равно добавляем текущее сообщение, так как оно новое
+                if (lastRole == "user") {
+                    println("Ошибка: последнее сообщение в истории уже user. Это указывает на проблему в логике формирования истории.")
+                    println("История: ${history.map { "${it.role}: ${it.content.take(50)}" }}")
+                }
+                add(ChatMessage(role = "user", content = message))
+            }
+            
+            // Валидация последовательности перед отправкой
+            validateMessageSequence(messages)
+
             val request = ChatCompletionRequest(
                 model = PerplexityConfig.model,
-                messages = listOf(
-                    ChatMessage(
-                        role = "system",
-                        content = systemPrompt
-                    ),
-                    ChatMessage(
-                        role = "user",
-                        content = message
-                    )
-                )
+                messages = messages
             )
 
             val httpResponse = client.post("${PerplexityConfig.baseUrl}/chat/completions") {
@@ -188,7 +256,7 @@ class PerplexityAPIService : IPerplexityAPIService {
      * @param response Полный ответ от AI
      * @return Извлеченная JSON строка или исходная строка, если JSON не найден
      */
-    fun extractJson(response: String): String {
+    override fun extractJson(response: String): String {
         var cleaned = response.trim()
         
         cleaned = cleaned.replace(Regex("^```json\\s*", RegexOption.MULTILINE), "")
@@ -277,10 +345,88 @@ class PerplexityAPIService : IPerplexityAPIService {
                 ignoreUnknownKeys = true
                 isLenient = true
             }
-            json.decodeFromString<PerplexityResponse>(jsonString)
+            val jsonElement = json.parseToJsonElement(jsonString)
+            val jsonObject = jsonElement.jsonObject
+            
+            // Проверяем тип ответа
+            val typeElement = jsonObject["type"]
+            val type = if (typeElement != null && typeElement is JsonPrimitive) {
+                typeElement.content
+            } else {
+                null
+            }
+            if (type == "answer") {
+                json.decodeFromString<PerplexityResponse>(jsonString)
+            } else {
+                null
+            }
         } catch (e: Exception) {
             println("Ошибка при парсинге JSON ответа: ${e.message}")
             null
+        }
+    }
+
+    /**
+     * Парсит JSON строку в объект InteractiveQuestionResponse.
+     * 
+     * Извлекает JSON из ответа, удаляя обертки кода, и десериализует в структурированный объект.
+     * В случае ошибки парсинга возвращает null.
+     * 
+     * @param response Полный ответ от AI или JSON строка
+     * @return Объект InteractiveQuestionResponse или null в случае ошибки парсинга
+     */
+    override fun parseInteractiveQuestion(response: String): InteractiveQuestionResponse? {
+        return try {
+            val jsonString = extractJson(response)
+            val json = Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+            }
+            val jsonElement = json.parseToJsonElement(jsonString)
+            val jsonObject = jsonElement.jsonObject
+            
+            // Проверяем тип ответа
+            val typeElement = jsonObject["type"]
+            val type = if (typeElement != null && typeElement is JsonPrimitive) {
+                typeElement.content
+            } else {
+                null
+            }
+            if (type == "interactive_question") {
+                json.decodeFromString<InteractiveQuestionResponse>(jsonString)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            println("Ошибка при парсинге интерактивного вопроса: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Валидирует последовательность сообщений для API.
+     * После системного сообщения должны чередоваться user и assistant.
+     */
+    private fun validateMessageSequence(messages: List<ChatMessage>) {
+        if (messages.isEmpty()) return
+        
+        // Первое сообщение должно быть system
+        if (messages.first().role != "system") {
+            println("Ошибка валидации: первое сообщение должно быть system, получено: ${messages.first().role}")
+        }
+        
+        // Проверяем чередование после system
+        var lastRole: String? = "system"
+        for (i in 1 until messages.size) {
+            val currentRole = messages[i].role
+            if (lastRole == currentRole && currentRole != "system") {
+                println("Ошибка валидации: обнаружены два сообщения подряд с ролью $currentRole на позициях ${i-1} и $i")
+                println("История сообщений:")
+                messages.forEachIndexed { index, msg ->
+                    println("  [$index] ${msg.role}: ${msg.content.take(50)}...")
+                }
+            }
+            lastRole = currentRole
         }
     }
 

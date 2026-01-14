@@ -18,6 +18,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 data class PerplexityResponse(
+    val type: String = "answer",
     val query: String,
     val answer: String,
     val data: List<String> = emptyList(),
@@ -25,5 +26,46 @@ data class PerplexityResponse(
     val tags: List<String> = emptyList(),
     val category: String = "general",
     val timestamp: String = ""
+)
+
+/**
+ * Вариант ответа на интерактивный вопрос.
+ * 
+ * @property id Уникальный идентификатор варианта
+ * @property text Текст варианта ответа
+ */
+@Serializable
+data class QuestionOption(
+    val id: String,
+    val text: String
+)
+
+/**
+ * Интерактивный вопрос с вариантами ответов от AI.
+ * 
+ * Используется когда модель нуждается в уточнении информации от пользователя
+ * перед тем, как дать финальный ответ.
+ * 
+ * @property question Текст вопроса от AI
+ * @property options Список вариантов ответов
+ * @property requiresMoreInfo Указывает, требуется ли дополнительная информация после выбора
+ */
+@Serializable
+data class InteractiveQuestionResponse(
+    val type: String = "interactive_question",
+    val question: String,
+    val options: List<QuestionOption>,
+    val requiresMoreInfo: Boolean = true
+)
+
+/**
+ * Элемент истории сообщений для передачи контекста в API.
+ * 
+ * @property role Роль отправителя: "user" или "assistant"
+ * @property content Содержимое сообщения
+ */
+data class MessageHistoryItem(
+    val role: String,
+    val content: String
 )
 
