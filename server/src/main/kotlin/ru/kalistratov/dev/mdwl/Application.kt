@@ -7,7 +7,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import kotlinx.coroutines.runBlocking
 import ru.kalistratov.dev.mdwl.handler.MessageHandler
-import ru.kalistratov.dev.mdwl.service.PerplexityAPIService
+import ru.kalistratov.dev.mdwl.perplexity.PerplexityAPIService
 import ru.kalistratov.dev.mdwl.service.TelegramBotService
 
 /**

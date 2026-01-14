@@ -3,8 +3,8 @@ package ru.kalistratov.dev.mdwl.handler
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import ru.kalistratov.dev.mdwl.perplexity.PerplexityAPIService
 import ru.kalistratov.dev.mdwl.service.MessageSender
-import ru.kalistratov.dev.mdwl.service.PerplexityAPIService
 import ru.kalistratov.dev.mdwl.service.TelegramMessage
 
 /**

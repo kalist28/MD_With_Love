@@ -1,22 +1,17 @@
-package ru.kalistratov.dev.mdwl.service
+package ru.kalistratov.dev.mdwl.perplexity
 
-import io.ktor.client.*
 import io.ktor.client.call.*
-import io.ktor.client.engine.cio.*
-import io.ktor.client.plugins.contentnegotiation.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
-import io.ktor.serialization.kotlinx.json.*
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
-import ru.kalistratov.dev.mdwl.config.BotConfig
+import ru.kalistratov.dev.mdwl.config.PerplexityConfig
+import ru.kalistratov.dev.mdwl.perplexity.createPerplexityHttpClient
 
 /**
- * Сервис для взаимодействия с Perplexity API.
+ * Реализация интерфейса IPerplexityAPIService для взаимодействия с Perplexity API.
  * 
  * Perplexity предоставляет OpenAI-совместимый API с веб-поиском и обоснованными ответами.
  * Используется для генерации ответов на основе пользовательских сообщений с использованием
@@ -25,7 +20,7 @@ import ru.kalistratov.dev.mdwl.config.BotConfig
  * @see <a href="https://docs.perplexity.ai/getting-started/overview">Perplexity API - Overview</a>
  * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
  */
-class PerplexityAPIService {
+class PerplexityAPIService : IPerplexityAPIService {
     /**
      * Системный промпт для инструкции AI возвращать ответы в формате JSON.
      * 
@@ -106,18 +101,11 @@ class PerplexityAPIService {
 
     /**
      * HTTP клиент для запросов к Perplexity API.
-     * Настроен с JSON сериализацией и базовым URL.
+     * Настроен с JSON сериализацией.
      * 
      * Документация Ktor Client: https://ktor.io/docs/client.html
      */
-    private val client = HttpClient(CIO) {
-        install(ContentNegotiation) {
-            json(Json {
-                ignoreUnknownKeys = true
-                isLenient = true
-            })
-        }
-    }
+    private val client = createPerplexityHttpClient()
 
     /**
      * Отправляет сообщение в Perplexity API и получает ответ.
@@ -130,13 +118,10 @@ class PerplexityAPIService {
      * 
      * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
      */
-    suspend fun getResponse(message: String): String? = withContext(Dispatchers.IO) {
-        try {
-            // Формируем запрос в формате OpenAI-совместимого API
-            // Документация: https://docs.perplexity.ai/grounded-llm/chat-completions-sdk
-            // Добавляем системное сообщение для инструкции возвращать JSON формат
+    override suspend fun getResponse(message: String): String? {
+        return try {
             val request = ChatCompletionRequest(
-                model = BotConfig.perplexityModel,
+                model = PerplexityConfig.model,
                 messages = listOf(
                     ChatMessage(
                         role = "system",
@@ -149,54 +134,40 @@ class PerplexityAPIService {
                 )
             )
 
-            // Отправляем POST запрос к Perplexity API
-            // Base URL: https://api.perplexity.ai
-            // Endpoint: /chat/completions
-            // Аутентификация через заголовок Authorization: Bearer <API_KEY>
-            // Документация: https://docs.perplexity.ai/getting-started/overview
-            val httpResponse = client.post("${BotConfig.PERPLEXITY_BASE_URL}/chat/completions") {
-                header(HttpHeaders.Authorization, "Bearer ${BotConfig.perplexityApiKey}")
+            val httpResponse = client.post("${PerplexityConfig.baseUrl}/chat/completions") {
+                header(HttpHeaders.Authorization, "Bearer ${PerplexityConfig.apiKey}")
                 contentType(ContentType.Application.Json)
                 setBody(request)
             }
 
-            // Проверяем статус ответа
             if (!httpResponse.status.isSuccess()) {
-                // Если статус не успешный, пытаемся прочитать ошибку
                 val errorBody = httpResponse.bodyAsText()
                 println("Ошибка Perplexity API (${httpResponse.status}): $errorBody")
                 
-                // Пытаемся десериализовать ошибку
                 try {
                     val errorResponse = Json.decodeFromString<PerplexityErrorResponse>(errorBody)
                     val errorMessage = errorResponse.error?.message ?: errorResponse.message ?: errorBody
                     println("Ошибка Perplexity API: $errorMessage")
                 } catch (e: Exception) {
-                    // Если не удалось десериализовать, просто выводим тело ответа
                     println("Ошибка Perplexity API (не удалось десериализовать): $errorBody")
                 }
                 
-                return@withContext null
+                return null
             }
 
-            // Десериализуем успешный ответ
             val response: ChatCompletionResponse = httpResponse.body()
 
-            // Извлекаем текст ответа из первого выбора
-            // Проверяем наличие choices перед доступом
             if (response.choices.isNullOrEmpty()) {
                 println("Ответ от Perplexity API не содержит choices. Полный ответ: ${httpResponse.bodyAsText()}")
-                return@withContext null
+                return null
             }
             
             response.choices.firstOrNull()?.message?.content
         } catch (e: kotlinx.serialization.SerializationException) {
-            // Ошибка десериализации - возможно, API вернул ошибку
             println("Ошибка десериализации ответа от Perplexity API: ${e.message}")
             e.printStackTrace()
             null
         } catch (e: Exception) {
-            // Логируем ошибку для отладки
             println("Ошибка при запросе к Perplexity API: ${e.message}")
             e.printStackTrace()
             null
@@ -215,19 +186,16 @@ class PerplexityAPIService {
     fun extractJson(response: String): String {
         var cleaned = response.trim()
         
-        // Удаляем обертку ```json ... ``` если она есть
         cleaned = cleaned.replace(Regex("^```json\\s*", RegexOption.MULTILINE), "")
         cleaned = cleaned.replace(Regex("^```\\s*", RegexOption.MULTILINE), "")
         cleaned = cleaned.replace(Regex("```\\s*$", RegexOption.MULTILINE), "")
         cleaned = cleaned.trim()
         
-        // Ищем начало JSON (первая открывающая фигурная скобка)
         val jsonStartIndex = cleaned.indexOf('{')
         if (jsonStartIndex == -1) {
             return cleaned
         }
         
-        // Извлекаем JSON, находя баланс фигурных скобок
         var braceCount = 0
         var jsonEndIndex = jsonStartIndex
         
@@ -256,7 +224,6 @@ class PerplexityAPIService {
      * @return Текст с экранированными специальными символами
      */
     fun escapeMarkdownV2(text: String): String {
-        // Символы, которые нужно экранировать в MarkdownV2
         val specialChars = charArrayOf('_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!')
         var result = text
         for (char in specialChars) {
@@ -284,7 +251,6 @@ class PerplexityAPIService {
             val jsonElement: JsonElement = prettyJson.parseToJsonElement(jsonString)
             prettyJson.encodeToString(JsonElement.serializer(), jsonElement)
         } catch (e: Exception) {
-            // В случае ошибки парсинга возвращаем исходную строку
             println("Ошибка при форматировании JSON: ${e.message}")
             jsonString
         }
@@ -294,7 +260,7 @@ class PerplexityAPIService {
      * Закрывает HTTP клиент и освобождает ресурсы.
      * Должен вызываться при завершении работы приложения.
      */
-    suspend fun close() {
+    override suspend fun close() {
         client.close()
     }
 }
@@ -305,10 +271,9 @@ class PerplexityAPIService {
  * Perplexity использует OpenAI-совместимый формат запросов.
  * 
  * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
- * @see <a href="https://docs.perplexity.ai/grounded-llm/openai-compatibility">Perplexity API - OpenAI Compatibility</a>
  */
 @Serializable
-private data class ChatCompletionRequest(
+internal data class ChatCompletionRequest(
     val model: String,
     val messages: List<ChatMessage>
 )
@@ -317,7 +282,7 @@ private data class ChatCompletionRequest(
  * Сообщение в формате OpenAI.
  */
 @Serializable
-private data class ChatMessage(
+internal data class ChatMessage(
     val role: String,
     val content: String
 )
@@ -328,7 +293,7 @@ private data class ChatMessage(
  * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
  */
 @Serializable
-private data class ChatCompletionResponse(
+internal data class ChatCompletionResponse(
     val choices: List<Choice>? = null,
     val id: String? = null,
     val model: String? = null,
@@ -339,7 +304,7 @@ private data class ChatCompletionResponse(
  * Вариант ответа от AI модели.
  */
 @Serializable
-private data class Choice(
+internal data class Choice(
     val message: ChatMessage
 )
 
@@ -350,7 +315,7 @@ private data class Choice(
  * Perplexity может возвращать ошибки в разных форматах.
  */
 @Serializable
-private data class PerplexityErrorResponse(
+internal data class PerplexityErrorResponse(
     val error: PerplexityError? = null,
     val message: String? = null
 )
@@ -359,10 +324,9 @@ private data class PerplexityErrorResponse(
  * Информация об ошибке от Perplexity API.
  */
 @Serializable
-private data class PerplexityError(
+internal data class PerplexityError(
     val message: String? = null,
     val type: String? = null,
     val code: Int? = null,
     val param: String? = null
 )
-

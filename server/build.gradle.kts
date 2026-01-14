@@ -15,6 +15,9 @@ application {
 }
 
 dependencies {
+    // Shared модуль с Perplexity API
+    implementation(project(":shared"))
+    
     // Логирование
     implementation(libs.logback)
     
@@ -22,7 +25,7 @@ dependencies {
     implementation(libs.ktor.serverCore)
     implementation(libs.ktor.serverNetty)
     
-    // Ktor Client для работы с NeuroAPI
+    // Ktor Client для работы с Telegram Bot API
     // Документация: https://ktor.io/docs/client.html
     implementation(libs.ktor.clientCore)
     implementation(libs.ktor.clientCio)

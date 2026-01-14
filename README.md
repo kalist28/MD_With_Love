@@ -34,7 +34,9 @@ Telegram бот, который работает как упрощенный а�
 
 ### 2. Установка переменных окружения
 
-Перед запуском приложения необходимо установить следующие переменные окружения:
+#### Для серверного приложения (JVM)
+
+Перед запуском серверного приложения необходимо установить следующие переменные окружения:
 
 ```bash
 # Токен Telegram бота (обязательно)
@@ -47,6 +49,41 @@ export PERPLEXITY_API_KEY="your_perplexity_api_key"
 export PERPLEXITY_MODEL="sonar"
 ```
 
+#### Для Android приложения
+
+Android приложение поддерживает несколько способов настройки API ключа:
+
+**Способ 1: Через local.properties (рекомендуется для разработки)**
+
+Добавьте в файл `local.properties` в корне проекта:
+
+```properties
+# SDK location (уже должно быть)
+sdk.dir=/path/to/android/sdk
+
+# Perplexity API настройки
+perplexity.api.key=your_perplexity_api_key
+perplexity.model=sonar
+```
+
+**Способ 2: Через переменные окружения**
+
+Установите переменные окружения перед запуском приложения:
+
+```bash
+export PERPLEXITY_API_KEY="your_perplexity_api_key"
+export PERPLEXITY_MODEL="sonar"
+```
+
+**Способ 3: Через SharedPreferences (в коде приложения)**
+
+API ключ можно установить программно через метод `PerplexityConfig.setApiKey()` в коде приложения.
+
+**Приоритет источников конфигурации:**
+1. SharedPreferences (настройки приложения)
+2. BuildConfig (из local.properties)
+3. Переменные окружения
+
 ### 3. Настройка в IDE
 
 Если вы используете IDE (IntelliJ IDEA, Android Studio), вы можете настроить переменные окружения в конфигурации запуска:
@@ -54,7 +91,7 @@ export PERPLEXITY_MODEL="sonar"
 1. Откройте Run/Debug Configurations
 2. Выберите конфигурацию для запуска
 3. В разделе "Environment variables" добавьте переменные:
-   - `TELEGRAM_BOT_TOKEN=your_token`
+   - `TELEGRAM_BOT_TOKEN=your_token` (для серверного приложения)
    - `PERPLEXITY_API_KEY=your_key`
    - `PERPLEXITY_MODEL=sonar` (опционально, по умолчанию используется `sonar`)
 
@@ -183,7 +220,16 @@ MDWL/
 
 ### Ошибка: "PERPLEXITY_API_KEY не установлен"
 
+**Для серверного приложения:**
 Убедитесь, что переменная окружения `PERPLEXITY_API_KEY` установлена и содержит корректный API ключ от Perplexity.
+
+**Для Android приложения:**
+Убедитесь, что API ключ установлен одним из способов:
+1. Добавлен в `local.properties` как `perplexity.api.key=your_key`
+2. Установлена переменная окружения `PERPLEXITY_API_KEY`
+3. Установлен через `PerplexityConfig.setApiKey()` в коде приложения
+
+Примечание: Android приложение автоматически инициализирует конфигурацию при запуске через `MdwlApplication`.
 
 ### Ошибка: "Invalid model"
 
