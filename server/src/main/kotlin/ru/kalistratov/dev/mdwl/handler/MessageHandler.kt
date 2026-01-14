@@ -131,12 +131,19 @@ class MessageHandler(
                 val response = perplexityAPIService.getResponse(text)
 
                 if (response != null) {
+                    // Извлекаем только JSON часть из ответа (убираем обертки и текст после JSON)
+                    val extractedJson = perplexityAPIService.extractJson(response)
+                    // Форматируем JSON для лучшей читаемости
+                    val formattedResponse = perplexityAPIService.formatJson(extractedJson)
+                    // Оборачиваем JSON в блок кода для корректного отображения в Telegram (используем просто ```)
+                    val jsonCodeBlock = "```\n$formattedResponse\n```"
+                    
                     // Если сообщение "Думаю..." было отправлено, редактируем его
                     if (thinkingMessageId != null) {
-                        messageSender.editMessage(chatId, thinkingMessageId, response)
+                        messageSender.editMessage(chatId, thinkingMessageId, jsonCodeBlock)
                     } else {
                         // Если не удалось отправить "Думаю...", отправляем ответ как новое сообщение
-                        messageSender.sendMessage(chatId, response)
+                        messageSender.sendMessage(chatId, jsonCodeBlock)
                     }
                 } else {
                     // Ошибка при получении ответа от Perplexity API
@@ -164,3 +171,4 @@ class MessageHandler(
         }
     }
 }
+

@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import ru.kalistratov.dev.mdwl.config.BotConfig
 
 /**
@@ -25,6 +26,84 @@ import ru.kalistratov.dev.mdwl.config.BotConfig
  * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
  */
 class PerplexityAPIService {
+    /**
+     * Системный промпт для инструкции AI возвращать ответы в формате JSON.
+     * 
+     * Промпт инструктирует модель всегда отвечать в валидном JSON формате
+     * с фиксированной универсальной структурой, одинаковой для всех типов запросов.
+     * Все ключи JSON должны быть на английском языке, а значения на языке запроса пользователя.
+     */
+    private val systemPrompt = """
+        You are a helpful assistant. Always respond in valid JSON format.
+
+        CRITICAL RULE: All JSON keys MUST be in English only. Never use Cyrillic, Chinese, Arabic, or any other non-Latin characters in JSON keys. Values can be in any language matching the user's question language.
+
+        MANDATORY STRUCTURE: You MUST always use the exact same JSON structure for ALL queries. The structure is fixed and must not change:
+
+        {
+          "query": "original user query",
+          "answer": "main answer to the question",
+          "data": ["additional data item 1", "additional data item 2", ...],
+          "sources": ["source1.com", "source2.com", ...],
+          "category": "weather|news|general|etc",
+          "timestamp": "ISO 8601 format (e.g., 2026-01-13T14:29:00Z)"
+        }
+
+        Field descriptions:
+        - "query" (string): The original user's question exactly as asked
+        - "answer" (string): The main comprehensive answer to the question
+        - "data" (array of strings): Additional relevant data items as an array of strings (can be empty [])
+        - "sources" (array of strings): Information sources as an array of strings (can be empty [])
+        - "category" (string): Category of the query (weather, news, general, etc.)
+        - "timestamp" (string): Current time in ISO 8601 format
+
+        Examples:
+
+        Weather query:
+        {
+          "query": "какая погода в Москве",
+          "answer": "В Москве сегодня облачно, температура -7°C",
+          "data": [
+            "Город: Москва",
+            "Температура: -7°C",
+            "Условия: облачно",
+            "Ветер: юго-западный 1-6 м/с"
+          ],
+          "sources": [],
+          "category": "weather",
+          "timestamp": "2026-01-13T14:29:00Z"
+        }
+
+        News query:
+        {
+          "query": "главные новости",
+          "answer": "Основные новости дня...",
+          "data": [
+            "Землетрясение магнитудой 6,4 произошло возле Южных Курил",
+            "ВСУ нанесли ракетный удар по Белгороду",
+            "Российские военные сбили за сутки 207 БПЛА"
+          ],
+          "sources": ["source1.com", "source2.com"],
+          "category": "news",
+          "timestamp": "2026-01-13T14:29:00Z"
+        }
+
+        General query:
+        {
+          "query": "что такое искусственный интеллект",
+          "answer": "Искусственный интеллект - это...",
+          "data": [
+            "ИИ используется в различных областях",
+            "Машинное обучение - подраздел ИИ"
+          ],
+          "sources": [],
+          "category": "general",
+          "timestamp": "2026-01-13T14:29:00Z"
+        }
+
+        REMEMBER: Always use this exact structure. Never change the field names or structure. All fields must be present in every response.
+    """.trimIndent()
+
     /**
      * HTTP клиент для запросов к Perplexity API.
      * Настроен с JSON сериализацией и базовым URL.
@@ -55,9 +134,14 @@ class PerplexityAPIService {
         try {
             // Формируем запрос в формате OpenAI-совместимого API
             // Документация: https://docs.perplexity.ai/grounded-llm/chat-completions-sdk
+            // Добавляем системное сообщение для инструкции возвращать JSON формат
             val request = ChatCompletionRequest(
                 model = BotConfig.perplexityModel,
                 messages = listOf(
+                    ChatMessage(
+                        role = "system",
+                        content = systemPrompt
+                    ),
                     ChatMessage(
                         role = "user",
                         content = message
@@ -116,6 +200,75 @@ class PerplexityAPIService {
             println("Ошибка при запросе к Perplexity API: ${e.message}")
             e.printStackTrace()
             null
+        }
+    }
+
+    /**
+     * Извлекает только JSON часть из ответа, удаляя обертки кода и текст после JSON.
+     * 
+     * Удаляет блоки кода (```json ... ```) и извлекает только содержимое JSON.
+     * Также удаляет текст, который может быть после JSON блока.
+     * 
+     * @param response Полный ответ от AI
+     * @return Извлеченная JSON строка или исходная строка, если JSON не найден
+     */
+    fun extractJson(response: String): String {
+        var cleaned = response.trim()
+        
+        // Удаляем обертку ```json ... ``` если она есть
+        cleaned = cleaned.replace(Regex("^```json\\s*", RegexOption.MULTILINE), "")
+        cleaned = cleaned.replace(Regex("^```\\s*", RegexOption.MULTILINE), "")
+        cleaned = cleaned.replace(Regex("```\\s*$", RegexOption.MULTILINE), "")
+        cleaned = cleaned.trim()
+        
+        // Ищем начало JSON (первая открывающая фигурная скобка)
+        val jsonStartIndex = cleaned.indexOf('{')
+        if (jsonStartIndex == -1) {
+            return cleaned
+        }
+        
+        // Извлекаем JSON, находя баланс фигурных скобок
+        var braceCount = 0
+        var jsonEndIndex = jsonStartIndex
+        
+        for (i in jsonStartIndex until cleaned.length) {
+            when (cleaned[i]) {
+                '{' -> braceCount++
+                '}' -> {
+                    braceCount--
+                    if (braceCount == 0) {
+                        jsonEndIndex = i + 1
+                        break
+                    }
+                }
+            }
+        }
+        
+        return cleaned.substring(jsonStartIndex, jsonEndIndex)
+    }
+
+    /**
+     * Форматирует JSON строку для лучшей читаемости.
+     * 
+     * Парсит JSON строку и форматирует её с отступами (pretty-print).
+     * В случае ошибки парсинга возвращает исходную строку.
+     * 
+     * @param jsonString JSON строка для форматирования
+     * @return Отформатированная JSON строка или исходная строка в случае ошибки
+     */
+    fun formatJson(jsonString: String): String {
+        return try {
+            val prettyJson = Json {
+                prettyPrint = true
+                ignoreUnknownKeys = true
+                isLenient = true
+            }
+            val jsonElement: JsonElement = prettyJson.parseToJsonElement(jsonString)
+            prettyJson.encodeToString(JsonElement.serializer(), jsonElement)
+        } catch (e: Exception) {
+            // В случае ошибки парсинга возвращаем исходную строку
+            println("Ошибка при форматировании JSON: ${e.message}")
+            jsonString
         }
     }
 
@@ -194,3 +347,4 @@ private data class PerplexityError(
     val code: Int? = null,
     val param: String? = null
 )
+
