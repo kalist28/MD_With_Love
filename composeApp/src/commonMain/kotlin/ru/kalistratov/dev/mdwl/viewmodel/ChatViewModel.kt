@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ru.kalistratov.dev.mdwl.perplexity.IPerplexityAPIService
+import ru.kalistratov.dev.mdwl.perplexity.PerplexityResponse
 
 /**
  * Модель данных для сообщения в чате
@@ -17,7 +18,8 @@ data class ChatMessage(
     val id: String,
     val text: String,
     val isUser: Boolean,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val perplexityResponse: PerplexityResponse? = null
 )
 
 /**
@@ -77,11 +79,15 @@ class ChatViewModel(
                 val response = perplexityService.getResponse(currentText)
                 
                 if (response != null) {
-                    // Добавляем ответ AI
+                    // Пытаемся распарсить JSON ответ в структурированный объект
+                    val parsedResponse = perplexityService.parseResponse(response)
+                    
+                    // Добавляем ответ AI с парсированными данными или обычным текстом
                     val aiMessage = ChatMessage(
                         id = generateMessageId(),
                         text = response,
-                        isUser = false
+                        isUser = false,
+                        perplexityResponse = parsedResponse
                     )
                     
                     _uiState.value = _uiState.value.copy(

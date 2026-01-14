@@ -21,6 +21,16 @@ fun MessageBubble(
     message: ChatMessage,
     modifier: Modifier = Modifier
 ) {
+    // Если есть структурированный ответ от Perplexity, используем специальный компонент
+    if (!message.isUser && message.perplexityResponse != null) {
+        PerplexityResponseBubble(
+            response = message.perplexityResponse,
+            modifier = modifier
+        )
+        return
+    }
+    
+    // Обычное отображение текстового сообщения
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -61,3 +71,4 @@ fun MessageBubble(
         }
     }
 }
+

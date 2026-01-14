@@ -40,6 +40,7 @@ class PerplexityAPIService : IPerplexityAPIService {
           "answer": "main answer to the question",
           "data": ["additional data item 1", "additional data item 2", ...],
           "sources": ["source1.com", "source2.com", ...],
+          "tags": ["tag1", "tag2", ...],
           "category": "weather|news|general|etc",
           "timestamp": "ISO 8601 format (e.g., 2026-01-13T14:29:00Z)"
         }
@@ -49,6 +50,7 @@ class PerplexityAPIService : IPerplexityAPIService {
         - "answer" (string): The main comprehensive answer to the question
         - "data" (array of strings): Additional relevant data items as an array of strings (can be empty [])
         - "sources" (array of strings): Information sources as an array of strings (can be empty [])
+        - "tags" (array of strings): Relevant tags for categorizing and organizing the response (can be empty [])
         - "category" (string): Category of the query (weather, news, general, etc.)
         - "timestamp" (string): Current time in ISO 8601 format
 
@@ -65,6 +67,7 @@ class PerplexityAPIService : IPerplexityAPIService {
             "Ветер: юго-западный 1-6 м/с"
           ],
           "sources": [],
+          "tags": ["погода", "Москва", "температура"],
           "category": "weather",
           "timestamp": "2026-01-13T14:29:00Z"
         }
@@ -79,6 +82,7 @@ class PerplexityAPIService : IPerplexityAPIService {
             "Российские военные сбили за сутки 207 БПЛА"
           ],
           "sources": ["source1.com", "source2.com"],
+          "tags": ["новости", "события", "Россия"],
           "category": "news",
           "timestamp": "2026-01-13T14:29:00Z"
         }
@@ -92,6 +96,7 @@ class PerplexityAPIService : IPerplexityAPIService {
             "Машинное обучение - подраздел ИИ"
           ],
           "sources": [],
+          "tags": ["ИИ", "технологии", "машинное обучение"],
           "category": "general",
           "timestamp": "2026-01-13T14:29:00Z"
         }
@@ -253,6 +258,29 @@ class PerplexityAPIService : IPerplexityAPIService {
         } catch (e: Exception) {
             println("Ошибка при форматировании JSON: ${e.message}")
             jsonString
+        }
+    }
+
+    /**
+     * Парсит JSON строку в объект PerplexityResponse.
+     * 
+     * Извлекает JSON из ответа, удаляя обертки кода, и десериализует в структурированный объект.
+     * В случае ошибки парсинга возвращает null.
+     * 
+     * @param response Полный ответ от AI или JSON строка
+     * @return Объект PerplexityResponse или null в случае ошибки парсинга
+     */
+    override fun parseResponse(response: String): PerplexityResponse? {
+        return try {
+            val jsonString = extractJson(response)
+            val json = Json {
+                ignoreUnknownKeys = true
+                isLenient = true
+            }
+            json.decodeFromString<PerplexityResponse>(jsonString)
+        } catch (e: Exception) {
+            println("Ошибка при парсинге JSON ответа: ${e.message}")
+            null
         }
     }
 

@@ -25,6 +25,17 @@ interface IPerplexityAPIService {
     suspend fun getResponse(message: String): String?
 
     /**
+     * Парсит JSON строку в объект PerplexityResponse.
+     * 
+     * Извлекает JSON из ответа, удаляя обертки кода, и десериализует в структурированный объект.
+     * В случае ошибки парсинга возвращает null.
+     * 
+     * @param response Полный ответ от AI или JSON строка
+     * @return Объект PerplexityResponse или null в случае ошибки парсинга
+     */
+    fun parseResponse(response: String): PerplexityResponse?
+
+    /**
      * Закрывает HTTP клиент и освобождает ресурсы.
      * Должен вызываться при завершении работы приложения.
      */
