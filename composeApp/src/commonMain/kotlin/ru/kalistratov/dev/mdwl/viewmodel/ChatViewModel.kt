@@ -1,12 +1,12 @@
 package ru.kalistratov.dev.mdwl.viewmodel
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import ru.kalistratov.dev.mdwl.perplexity.IPerplexityAPIService
 import ru.kalistratov.dev.mdwl.perplexity.InteractiveQuestionResponse
@@ -278,7 +278,7 @@ class ChatViewModel(
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
     }
-    
+
     /**
      * Генерирует уникальный ID для сообщения
      */

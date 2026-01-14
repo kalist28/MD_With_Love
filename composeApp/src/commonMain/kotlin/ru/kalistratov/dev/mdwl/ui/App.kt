@@ -1,5 +1,6 @@
 package ru.kalistratov.dev.mdwl.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -7,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import ru.kalistratov.dev.mdwl.ui.chat.ChatScreen
 import ru.kalistratov.dev.mdwl.ui.settings.SettingsScreen
+import ru.kalistratov.dev.mdwl.ui.theme.MdwlTheme
 import ru.kalistratov.dev.mdwl.viewmodel.ChatViewModel
 
 /**
@@ -35,7 +37,7 @@ fun App(
         }
     }
     
-    MaterialTheme {
+    MdwlTheme(darkTheme = isSystemInDarkTheme()) {
         Surface(
             modifier = modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
