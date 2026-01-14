@@ -347,7 +347,9 @@ data class TelegramMessageEntity(
 private data class SendMessageRequest(
     @SerialName("chat_id")
     val chatId: Long,
-    val text: String
+    val text: String,
+    @SerialName("parse_mode")
+    val parseMode: String? = "MarkdownV2"
 )
 
 /**
@@ -395,7 +397,9 @@ private data class EditMessageTextRequest(
     val chatId: Long,
     @SerialName("message_id")
     val messageId: Long,
-    val text: String
+    val text: String,
+    @SerialName("parse_mode")
+    val parseMode: String? = "MarkdownV2"
 )
 
 /**

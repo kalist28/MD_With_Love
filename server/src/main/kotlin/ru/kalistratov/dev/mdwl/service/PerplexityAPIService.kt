@@ -248,6 +248,24 @@ class PerplexityAPIService {
     }
 
     /**
+     * Экранирует специальные символы для MarkdownV2.
+     * 
+     * В MarkdownV2 нужно экранировать следующие символы: _ * [ ] ( ) ~ ` > # + - = | { } . !
+     * 
+     * @param text Текст для экранирования
+     * @return Текст с экранированными специальными символами
+     */
+    fun escapeMarkdownV2(text: String): String {
+        // Символы, которые нужно экранировать в MarkdownV2
+        val specialChars = charArrayOf('_', '*', '[', ']', '(', ')', '~', '`', '>', '#', '+', '-', '=', '|', '{', '}', '.', '!')
+        var result = text
+        for (char in specialChars) {
+            result = result.replace(char.toString(), "\\$char")
+        }
+        return result
+    }
+
+    /**
      * Форматирует JSON строку для лучшей читаемости.
      * 
      * Парсит JSON строку и форматирует её с отступами (pretty-print).

@@ -135,8 +135,8 @@ class MessageHandler(
                     val extractedJson = perplexityAPIService.extractJson(response)
                     // Форматируем JSON для лучшей читаемости
                     val formattedResponse = perplexityAPIService.formatJson(extractedJson)
-                    // Оборачиваем JSON в блок кода для корректного отображения в Telegram (используем просто ```)
-                    val jsonCodeBlock = "```\n$formattedResponse\n```"
+                    // Оборачиваем JSON в блок кода markdown для корректного отображения в Telegram
+                    val jsonCodeBlock = "```json\n$formattedResponse\n```"
                     
                     // Если сообщение "Думаю..." было отправлено, редактируем его
                     if (thinkingMessageId != null) {
