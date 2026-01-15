@@ -6,6 +6,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import ru.kalistratov.dev.mdwl.config.ResponseMode
 
 /**
  * Экран настроек для ввода API ключа
@@ -15,10 +16,14 @@ import androidx.compose.ui.unit.dp
 fun SettingsScreen(
     currentApiKey: String,
     onApiKeyChange: (String) -> Unit,
+    currentResponseMode: ResponseMode,
+    onResponseModeChange: (ResponseMode) -> Unit,
+    onBack: () -> Unit,
     onSave: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var apiKey by remember { mutableStateOf(currentApiKey) }
+    var responseMode by remember { mutableStateOf(currentResponseMode) }
     
     Column(
         modifier = modifier
@@ -28,6 +33,11 @@ fun SettingsScreen(
     ) {
         TopAppBar(
             title = { Text("Настройки") },
+            navigationIcon = {
+                TextButton(onClick = onBack) {
+                    Text("Назад")
+                }
+            },
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -63,17 +73,53 @@ fun SettingsScreen(
                 
                 Button(
                     onClick = {
-                        onApiKeyChange(apiKey)
+                        if (apiKey.isNotBlank()) {
+                            onApiKeyChange(apiKey)
+                        }
+                        onResponseModeChange(responseMode)
                         onSave()
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    enabled = apiKey.isNotBlank()
+                    enabled = apiKey.isNotBlank() || responseMode != currentResponseMode
                 ) {
                     Text("Сохранить")
                 }
             }
         }
         
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer
+            )
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Режим ответов",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                ResponseModeOption(
+                    mode = ResponseMode.JSON,
+                    selectedMode = responseMode,
+                    onSelect = {
+                        responseMode = it
+                        onResponseModeChange(it)
+                    }
+                )
+                ResponseModeOption(
+                    mode = ResponseMode.DIALOG,
+                    selectedMode = responseMode,
+                    onSelect = {
+                        responseMode = it
+                        onResponseModeChange(it)
+                    }
+                )
+            }
+        }
+
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
@@ -97,5 +143,35 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ResponseModeOption(
+    mode: ResponseMode,
+    selectedMode: ResponseMode,
+    onSelect: (ResponseMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val title = when (mode) {
+        ResponseMode.JSON -> "JSON (структурированный ответ)"
+        ResponseMode.DIALOG -> "Диалог (уточняющие вопросы)"
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(
+            selected = mode == selectedMode,
+            onClick = { onSelect(mode) }
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium
+        )
     }
 }

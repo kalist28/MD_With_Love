@@ -22,6 +22,11 @@ expect object PerplexityConfig {
      * Base URL для Perplexity API.
      */
     val baseUrl: String
+
+    /**
+     * Режим формирования ответов (JSON или диалог).
+     */
+    val responseMode: ResponseMode
     
     /**
      * Сохраняет API ключ (доступно на Android и iOS)
@@ -32,4 +37,9 @@ expect object PerplexityConfig {
      * Сохраняет модель (доступно на Android и iOS)
      */
     fun setModel(model: String)
+
+    /**
+     * Сохраняет режим ответов (доступно на Android и iOS)
+     */
+    fun setResponseMode(mode: ResponseMode)
 }

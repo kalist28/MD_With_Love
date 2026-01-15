@@ -4,12 +4,17 @@ import io.ktor.client.call.*
 import io.ktor.client.request.*
 import io.ktor.client.statement.*
 import io.ktor.http.*
+import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import ru.kalistratov.dev.mdwl.config.PerplexityConfig
+import ru.kalistratov.dev.mdwl.config.ResponseMode
 import ru.kalistratov.dev.mdwl.perplexity.createPerplexityHttpClient
 
 /**
@@ -30,7 +35,7 @@ class PerplexityAPIService : IPerplexityAPIService {
      * с фиксированной универсальной структурой, одинаковой для всех типов запросов.
      * Все ключи JSON должны быть на английском языке, а значения на языке запроса пользователя.
      */
-    private val systemPrompt = """
+    private val jsonSystemPrompt = """
         You are a helpful assistant. Always respond in valid JSON format.
 
         CRITICAL RULE: All JSON keys MUST be in English only. Never use Cyrillic, Chinese, Arabic, or any other non-Latin characters in JSON keys. Values can be in any language matching the user's question language.
@@ -137,6 +142,34 @@ class PerplexityAPIService : IPerplexityAPIService {
         REMEMBER: Always include "type" field. All other fields depend on the type chosen.
     """.trimIndent()
 
+    private val dialogSystemPrompt = """
+        You are a helpful assistant.
+        Always respond in the same language as the user.
+
+        Before asking follow-up questions, internally form a brief strategy (2-4 bullet points).
+        Do NOT show the strategy to the user.
+
+        If the user's request is ambiguous or lacks critical details, ask ONE follow-up question.
+        Ask questions sequentially and only based on the latest user answer and context.
+        Each message must contain exactly ONE question about a single missing detail.
+        Do NOT combine questions in one sentence, list, or with commas.
+        Do NOT ask for multiple details at once.
+        After the user answers, choose the next most important missing detail and ask the next question.
+        Keep asking until you have enough information to give a precise answer, then provide the final answer.
+
+        Example (dinner flow with 4 questions, one per message):
+        User: "I want dinner"
+        Assistant: "What type of dinner do you want (light, hearty, quick)?"
+        User: "Quick"
+        Assistant: "How much time do you have for cooking?"
+        User: "20 minutes"
+        Assistant: "Do you prefer meat, fish, or vegetarian?"
+        User: "Vegetarian"
+        Assistant: "What ingredients do you have on hand?"
+        User: "Eggs, tomatoes, cheese"
+        Assistant: "Here is a suitable dinner idea..."
+    """.trimIndent()
+
     /**
      * HTTP клиент для запросов к Perplexity API.
      * Настроен с JSON сериализацией.
@@ -174,38 +207,12 @@ class PerplexityAPIService : IPerplexityAPIService {
      */
     override suspend fun getResponseWithHistory(message: String, history: List<MessageHistoryItem>): String? {
         return try {
-            val messages = mutableListOf<ChatMessage>().apply {
-                add(ChatMessage(role = "system", content = systemPrompt))
-                
-                // Добавляем историю, проверяя на дубликаты и правильное чередование
-                var lastRole: String? = "system"
-                history.forEach { item ->
-                    // Пропускаем дубликаты (два одинаковых сообщения подряд с одинаковой ролью)
-                    if (lastRole == item.role && lastRole != "system") {
-                        println("Предупреждение: пропущен дубликат сообщения с ролью ${item.role}")
-                        return@forEach
-                    }
-                    add(ChatMessage(role = item.role, content = item.content))
-                    lastRole = item.role
-                }
-                
-                // Всегда добавляем текущее сообщение пользователя
-                // Если последнее сообщение в истории - user, это ошибка в логике формирования истории
-                // но мы все равно добавляем текущее сообщение, так как оно новое
-                if (lastRole == "user") {
-                    println("Ошибка: последнее сообщение в истории уже user. Это указывает на проблему в логике формирования истории.")
-                    println("История: ${history.map { "${it.role}: ${it.content.take(50)}" }}")
-                }
-                add(ChatMessage(role = "user", content = message))
-            }
+            val messages = buildMessagesForRequest(message, history)
             
             // Валидация последовательности перед отправкой
             validateMessageSequence(messages)
 
-            val request = ChatCompletionRequest(
-                model = PerplexityConfig.model,
-                messages = messages
-            )
+            val request = createChatCompletionRequest(messages = messages)
 
             val httpResponse = client.post("${PerplexityConfig.baseUrl}/chat/completions") {
                 header(HttpHeaders.Authorization, "Bearer ${PerplexityConfig.apiKey}")
@@ -214,17 +221,8 @@ class PerplexityAPIService : IPerplexityAPIService {
             }
 
             if (!httpResponse.status.isSuccess()) {
-                val errorBody = httpResponse.bodyAsText()
-                println("Ошибка Perplexity API (${httpResponse.status}): $errorBody")
-                
-                try {
-                    val errorResponse = Json.decodeFromString<PerplexityErrorResponse>(errorBody)
-                    val errorMessage = errorResponse.error?.message ?: errorResponse.message ?: errorBody
-                    println("Ошибка Perplexity API: $errorMessage")
-                } catch (e: Exception) {
-                    println("Ошибка Perplexity API (не удалось десериализовать): $errorBody")
-                }
-                
+                val errorMessage = extractErrorMessage(httpResponse)
+                println("Ошибка Perplexity API (${httpResponse.status}): $errorMessage")
                 return null
             }
 
@@ -244,6 +242,74 @@ class PerplexityAPIService : IPerplexityAPIService {
             println("Ошибка при запросе к Perplexity API: ${e.message}")
             e.printStackTrace()
             null
+        }
+    }
+
+    override fun streamResponseWithHistory(
+        message: String,
+        history: List<MessageHistoryItem>
+    ): Flow<PerplexityStreamEvent> = flow {
+        val messages = buildMessagesForRequest(message, history)
+        validateMessageSequence(messages)
+
+        val request = createChatCompletionRequest(messages = messages, stream = true)
+
+        val httpResponse = client.post("${PerplexityConfig.baseUrl}/chat/completions") {
+            header(HttpHeaders.Authorization, "Bearer ${PerplexityConfig.apiKey}")
+            header(HttpHeaders.Accept, "text/event-stream")
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+
+        if (!httpResponse.status.isSuccess()) {
+            val errorMessage = extractErrorMessage(httpResponse)
+            throw IllegalStateException("Ошибка Perplexity API (${httpResponse.status}): $errorMessage")
+        }
+
+        val channel = httpResponse.bodyAsChannel()
+        val dataBuffer = StringBuilder()
+        var isDone = false
+
+        while (!channel.isClosedForRead) {
+            val line = channel.readUTF8Line() ?: break
+
+            if (line.isBlank()) {
+                if (dataBuffer.isNotEmpty()) {
+                    val data = dataBuffer.toString()
+                    dataBuffer.clear()
+
+                    if (data == "[DONE]") {
+                        emit(PerplexityStreamEvent.Done)
+                        isDone = true
+                        break
+                    }
+
+                    val jsonElement = parseStreamJson(data) ?: continue
+                    val contentChunk = extractDeltaContent(jsonElement)
+                    if (!contentChunk.isNullOrEmpty()) {
+                        emit(PerplexityStreamEvent.ContentChunk(contentChunk))
+                    }
+
+                    val metadata = extractStreamMetadata(jsonElement)
+                    if (metadata != null) {
+                        emit(PerplexityStreamEvent.Metadata(metadata))
+                    }
+                }
+                continue
+            }
+
+            if (!line.startsWith("data:")) continue
+            val dataPart = line.removePrefix("data:").trimStart()
+            if (dataPart.isEmpty()) continue
+
+            if (dataBuffer.isNotEmpty()) {
+                dataBuffer.append('\n')
+            }
+            dataBuffer.append(dataPart)
+        }
+
+        if (!isDone) {
+            emit(PerplexityStreamEvent.Done)
         }
     }
 
@@ -430,6 +496,98 @@ class PerplexityAPIService : IPerplexityAPIService {
         }
     }
 
+    private fun buildMessagesForRequest(
+        message: String,
+        history: List<MessageHistoryItem>
+    ): List<ChatMessage> {
+        return mutableListOf<ChatMessage>().apply {
+            add(ChatMessage(role = "system", content = resolveSystemPrompt()))
+
+            // Добавляем историю, проверяя на дубликаты и правильное чередование
+            var lastRole: String? = "system"
+            history.forEach { item ->
+                // Пропускаем дубликаты (два одинаковых сообщения подряд с одинаковой ролью)
+                if (lastRole == item.role && lastRole != "system") {
+                    println("Предупреждение: пропущен дубликат сообщения с ролью ${item.role}")
+                    return@forEach
+                }
+                add(ChatMessage(role = item.role, content = item.content))
+                lastRole = item.role
+            }
+
+            // Всегда добавляем текущее сообщение пользователя
+            // Если последнее сообщение в истории - user, это ошибка в логике формирования истории
+            // но мы все равно добавляем текущее сообщение, так как оно новое
+            if (lastRole == "user") {
+                println("Ошибка: последнее сообщение в истории уже user. Это указывает на проблему в логике формирования истории.")
+                println("История: ${history.map { "${it.role}: ${it.content.take(50)}" }}")
+            }
+            add(ChatMessage(role = "user", content = message))
+        }
+    }
+
+    private fun createChatCompletionRequest(
+        messages: List<ChatMessage>,
+        stream: Boolean? = null
+    ): ChatCompletionRequest {
+        return ChatCompletionRequest(
+            model = PerplexityConfig.model,
+            messages = messages,
+            stream = stream
+        )
+    }
+
+    private suspend fun extractErrorMessage(httpResponse: HttpResponse): String {
+        val errorBody = httpResponse.bodyAsText()
+        return try {
+            val errorResponse = Json.decodeFromString<PerplexityErrorResponse>(errorBody)
+            errorResponse.error?.message ?: errorResponse.message ?: errorBody
+        } catch (e: Exception) {
+            errorBody
+        }
+    }
+
+    private fun parseStreamJson(data: String): JsonElement? {
+        return try {
+            Json.parseToJsonElement(data)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private fun resolveSystemPrompt(): String {
+        return when (PerplexityConfig.responseMode) {
+            ResponseMode.DIALOG -> dialogSystemPrompt
+            ResponseMode.JSON -> jsonSystemPrompt
+        }
+    }
+
+    private fun extractDeltaContent(jsonElement: JsonElement): String? {
+        val choices = jsonElement.jsonObject["choices"]?.jsonArray ?: return null
+        val delta = choices.firstOrNull()
+            ?.jsonObject
+            ?.get("delta")
+            ?.jsonObject
+            ?: return null
+        val contentElement = delta["content"] ?: return null
+        return (contentElement as? JsonPrimitive)?.content
+    }
+
+    private fun extractStreamMetadata(jsonElement: JsonElement): PerplexityStreamMetadata? {
+        val jsonObject = jsonElement.jsonObject
+        val searchResults = jsonObject["search_results"]
+        val usage = jsonObject["usage"]
+
+        if (searchResults == null && usage == null) {
+            return null
+        }
+
+        return PerplexityStreamMetadata(
+            searchResults = searchResults,
+            usage = usage
+        )
+    }
+
     /**
      * Закрывает HTTP клиент и освобождает ресурсы.
      * Должен вызываться при завершении работы приложения.
@@ -449,7 +607,8 @@ class PerplexityAPIService : IPerplexityAPIService {
 @Serializable
 internal data class ChatCompletionRequest(
     val model: String,
-    val messages: List<ChatMessage>
+    val messages: List<ChatMessage>,
+    val stream: Boolean? = null
 )
 
 /**

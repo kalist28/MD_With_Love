@@ -39,6 +39,23 @@ interface IPerplexityAPIService {
     suspend fun getResponseWithHistory(message: String, history: List<MessageHistoryItem>): String?
 
     /**
+     * Потоковый ответ от Perplexity API с историей диалога.
+     *
+     * Возвращает поток событий, где контент приходит чанками,
+     * а metadata может появиться только в финальных чанках.
+     *
+     * @param message Текст текущего сообщения от пользователя
+     * @param history История предыдущих сообщений в диалоге
+     * @return Поток событий PerplexityStreamEvent
+     *
+     * @see <a href="https://docs.perplexity.ai/guides/streaming-responses">Perplexity API - Streaming Responses</a>
+     */
+    fun streamResponseWithHistory(
+        message: String,
+        history: List<MessageHistoryItem>
+    ): kotlinx.coroutines.flow.Flow<PerplexityStreamEvent>
+
+    /**
      * Извлекает только JSON часть из ответа, удаляя обертки кода и текст после JSON.
      * 
      * @param response Полный ответ от AI

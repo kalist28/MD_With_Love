@@ -13,7 +13,9 @@ actual object PerplexityConfig {
     private const val PREFS_NAME = "perplexity_config"
     private const val KEY_API_KEY = "api_key"
     private const val KEY_MODEL = "model"
+    private const val KEY_RESPONSE_MODE = "response_mode"
     private const val DEFAULT_MODEL = "sonar"
+    private const val DEFAULT_RESPONSE_MODE = "json"
     
     // Хранилище для Context (должен быть установлен при инициализации приложения)
     private var context: Context? = null
@@ -45,6 +47,7 @@ actual object PerplexityConfig {
         val envKey = when (key) {
             KEY_API_KEY -> "PERPLEXITY_API_KEY"
             KEY_MODEL -> "PERPLEXITY_MODEL"
+            KEY_RESPONSE_MODE -> "PERPLEXITY_RESPONSE_MODE"
             else -> key
         }
         val envValue = System.getenv(envKey)
@@ -86,5 +89,12 @@ actual object PerplexityConfig {
 
     actual val baseUrl: String
         get() = "https://api.perplexity.ai"
+
+    actual val responseMode: ResponseMode
+        get() = ResponseMode.fromId(getString(KEY_RESPONSE_MODE, DEFAULT_RESPONSE_MODE))
+
+    actual fun setResponseMode(mode: ResponseMode) {
+        getSharedPreferences()?.edit()?.putString(KEY_RESPONSE_MODE, mode.id)?.apply()
+    }
 }
 

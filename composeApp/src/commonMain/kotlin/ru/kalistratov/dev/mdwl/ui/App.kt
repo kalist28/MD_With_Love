@@ -6,6 +6,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import ru.kalistratov.dev.mdwl.config.ResponseMode
 import ru.kalistratov.dev.mdwl.ui.chat.ChatScreen
 import ru.kalistratov.dev.mdwl.ui.settings.SettingsScreen
 import ru.kalistratov.dev.mdwl.ui.theme.MdwlTheme
@@ -21,7 +22,8 @@ fun App(
 ) {
     var showSettings by remember { mutableStateOf(false) }
     var currentApiKey by remember { mutableStateOf("") }
-    
+    var currentResponseMode by remember { mutableStateOf(ResponseMode.JSON) }
+
     // Пытаемся получить текущий API ключ
     LaunchedEffect(Unit) {
         try {
@@ -35,8 +37,14 @@ fun App(
         } catch (e: Exception) {
             currentApiKey = ""
         }
+
+        currentResponseMode = try {
+            ru.kalistratov.dev.mdwl.config.PerplexityConfig.responseMode
+        } catch (e: Exception) {
+            ResponseMode.JSON
+        }
     }
-    
+
     MdwlTheme(darkTheme = isSystemInDarkTheme()) {
         Surface(
             modifier = modifier.fillMaxSize(),
@@ -54,6 +62,16 @@ fun App(
                             // Игнорируем ошибки на iOS или если метод не доступен
                         }
                     },
+                    currentResponseMode = currentResponseMode,
+                    onResponseModeChange = { mode ->
+                        currentResponseMode = mode
+                        try {
+                            ru.kalistratov.dev.mdwl.config.PerplexityConfig.setResponseMode(mode)
+                        } catch (e: Exception) {
+                            // Игнорируем ошибки на iOS или если метод не доступен
+                        }
+                    },
+                    onBack = { showSettings = false },
                     onSave = {
                         showSettings = false
                     }

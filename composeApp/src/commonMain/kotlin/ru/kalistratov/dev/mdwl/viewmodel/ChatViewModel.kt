@@ -7,11 +7,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import ru.kalistratov.dev.mdwl.config.PerplexityConfig
+import ru.kalistratov.dev.mdwl.config.ResponseMode
 import ru.kalistratov.dev.mdwl.perplexity.IPerplexityAPIService
 import ru.kalistratov.dev.mdwl.perplexity.InteractiveQuestionResponse
 import ru.kalistratov.dev.mdwl.perplexity.MessageHistoryItem
 import ru.kalistratov.dev.mdwl.perplexity.PerplexityResponse
+import ru.kalistratov.dev.mdwl.perplexity.PerplexityStreamEvent
+import ru.kalistratov.dev.mdwl.perplexity.PerplexityStreamMetadata
 import ru.kalistratov.dev.mdwl.perplexity.QuestionOption
 
 /**
@@ -24,7 +29,8 @@ data class ChatMessage(
     val timestamp: Long = System.currentTimeMillis(),
     val perplexityResponse: PerplexityResponse? = null,
     val interactiveQuestion: InteractiveQuestionResponse? = null,
-    val selectedOption: QuestionOption? = null
+    val selectedOption: QuestionOption? = null,
+    val streamMetadata: PerplexityStreamMetadata? = null
 )
 
 /**
@@ -81,12 +87,6 @@ class ChatViewModel(
         )
         
         val updatedMessages = previousMessages + userMessage
-        _uiState.value = _uiState.value.copy(
-            messages = updatedMessages,
-            inputText = "",
-            isLoading = true,
-            error = null
-        )
         
         // Формируем историю сообщений для API из предыдущих сообщений (без текущего)
         // Текущее сообщение будет добавлено в API отдельно
@@ -101,26 +101,12 @@ class ChatViewModel(
         }
         
         // Отправляем запрос к Perplexity API с историей
-        viewModelScope.launch {
-            try {
-                val response = perplexityService.getResponseWithHistory(messageText, history)
-                
-                if (response != null) {
-                    processApiResponse(response, updatedMessages)
-                } else {
-                    // Ошибка получения ответа
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = "Не удалось получить ответ от AI. Проверьте подключение к интернету и настройки API."
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = "Ошибка: ${e.message ?: "Неизвестная ошибка"}"
-                )
-            }
-        }
+        startStreamingResponse(
+            messageText = messageText,
+            history = history,
+            previousMessages = updatedMessages,
+            inputText = ""
+        )
     }
 
     /**
@@ -140,12 +126,6 @@ class ChatViewModel(
             set(messageIndex, updatedMessage)
         }
         
-        _uiState.value = _uiState.value.copy(
-            messages = updatedMessages,
-            isLoading = true,
-            error = null
-        )
-        
         // Формируем историю из обновленных сообщений (включая выбранный вариант)
         val history = buildMessageHistory(updatedMessages)
         
@@ -153,64 +133,133 @@ class ChatViewModel(
         val selectedText = "Выбранный ответ: ${option.text}"
         
         // Отправляем запрос к Perplexity API с историей
+        startStreamingResponse(
+            messageText = selectedText,
+            history = history,
+            previousMessages = updatedMessages,
+            inputText = null
+        )
+    }
+
+    private fun startStreamingResponse(
+        messageText: String,
+        history: List<MessageHistoryItem>,
+        previousMessages: List<ChatMessage>,
+        inputText: String?
+    ) {
+        val responseMode = PerplexityConfig.responseMode
+        val aiMessageId = generateMessageId()
+        val aiMessage = ChatMessage(
+            id = aiMessageId,
+            text = "",
+            isUser = false
+        )
+
+        val messagesWithPlaceholder = previousMessages + aiMessage
+        val updatedInput = inputText ?: _uiState.value.inputText
+
+        _uiState.value = _uiState.value.copy(
+            messages = messagesWithPlaceholder,
+            inputText = updatedInput,
+            isLoading = true,
+            error = null
+        )
+
         viewModelScope.launch {
+            val responseBuilder = StringBuilder()
+            var streamMetadata: PerplexityStreamMetadata? = null
+
             try {
-                val response = perplexityService.getResponseWithHistory(selectedText, history)
-                
-                if (response != null) {
-                    processApiResponse(response, updatedMessages)
-                } else {
-                    // Ошибка получения ответа
-                    _uiState.value = _uiState.value.copy(
-                        isLoading = false,
-                        error = "Не удалось получить ответ от AI. Проверьте подключение к интернету и настройки API."
-                    )
+                perplexityService.streamResponseWithHistory(messageText, history)
+                    .flowOn(Dispatchers.IO)
+                    .collect { event ->
+                    when (event) {
+                        is PerplexityStreamEvent.ContentChunk -> {
+                            responseBuilder.append(event.content)
+                            if (responseMode == ResponseMode.DIALOG) {
+                                updateMessageById(aiMessageId) { message ->
+                                    message.copy(text = responseBuilder.toString())
+                                }
+                            }
+                        }
+                        is PerplexityStreamEvent.Metadata -> {
+                            streamMetadata = event.metadata
+                        }
+                        PerplexityStreamEvent.Done -> {
+                            finalizeStreamingMessage(
+                                messageId = aiMessageId,
+                                responseText = responseBuilder.toString(),
+                                metadata = streamMetadata
+                            )
+                        }
+                    }
                 }
             } catch (e: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isLoading = false,
-                    error = "Ошибка: ${e.message ?: "Неизвестная ошибка"}"
-                )
+                setError("Ошибка: ${e.message ?: "Неизвестная ошибка"}")
             }
         }
     }
 
-    /**
-     * Обрабатывает ответ от API и добавляет соответствующее сообщение
-     */
-    private fun processApiResponse(response: String, previousMessages: List<ChatMessage>) {
-        // Пытаемся распарсить как интерактивный вопрос
-        val interactiveQuestion = parseInteractiveQuestion(response)
-        
-        if (interactiveQuestion != null) {
-            // Это интерактивный вопрос
-            val aiMessage = ChatMessage(
-                id = generateMessageId(),
-                text = response,
-                isUser = false,
-                interactiveQuestion = interactiveQuestion
-            )
-            
-            _uiState.value = _uiState.value.copy(
-                messages = previousMessages + aiMessage,
-                isLoading = false
-            )
+    private fun finalizeStreamingMessage(
+        messageId: String,
+        responseText: String,
+        metadata: PerplexityStreamMetadata?
+    ) {
+        val responseMode = PerplexityConfig.responseMode
+        val isJsonMode = responseMode == ResponseMode.JSON
+
+        val interactiveQuestion = if (isJsonMode) {
+            parseInteractiveQuestion(responseText)
         } else {
-            // Пытаемся распарсить как обычный ответ
-            val parsedResponse = perplexityService.parseResponse(response)
-            
-            val aiMessage = ChatMessage(
-                id = generateMessageId(),
-                text = response,
-                isUser = false,
-                perplexityResponse = parsedResponse
-            )
-            
-            _uiState.value = _uiState.value.copy(
-                messages = previousMessages + aiMessage,
-                isLoading = false
+            null
+        }
+        val parsedResponse = if (isJsonMode && interactiveQuestion == null) {
+            perplexityService.parseResponse(responseText)
+        } else {
+            null
+        }
+
+        val answerText = if (isJsonMode) {
+            parsedResponse?.answer?.trim().orEmpty()
+        } else {
+            responseText.trim()
+        }
+
+        if (isJsonMode && interactiveQuestion == null && parsedResponse == null) {
+            setError("Не удалось разобрать ответ. Проверьте формат JSON.")
+            return
+        }
+
+        if (isJsonMode && interactiveQuestion == null && answerText.isEmpty()) {
+            setError("Ответ пустой. Проверьте формат JSON.")
+            return
+        }
+
+        updateMessageById(messageId) { message ->
+            message.copy(
+                text = answerText,
+                interactiveQuestion = interactiveQuestion,
+                perplexityResponse = parsedResponse,
+                streamMetadata = metadata
             )
         }
+
+        _uiState.value = _uiState.value.copy(isLoading = false)
+    }
+
+    private fun updateMessageById(
+        messageId: String,
+        update: (ChatMessage) -> ChatMessage
+    ) {
+        val currentMessages = _uiState.value.messages
+        val messageIndex = currentMessages.indexOfFirst { it.id == messageId }
+        if (messageIndex == -1) return
+
+        val updatedMessages = currentMessages.toMutableList().apply {
+            set(messageIndex, update(currentMessages[messageIndex]))
+        }
+
+        _uiState.value = _uiState.value.copy(messages = updatedMessages)
     }
 
     /**
@@ -277,6 +326,13 @@ class ChatViewModel(
      */
     fun clearError() {
         _uiState.value = _uiState.value.copy(error = null)
+    }
+
+    private fun setError(message: String) {
+        _uiState.value = _uiState.value.copy(
+            isLoading = false,
+            error = message
+        )
     }
 
     /**
