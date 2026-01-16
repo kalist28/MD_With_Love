@@ -27,6 +27,16 @@ expect object PerplexityConfig {
      * Режим формирования ответов (JSON или диалог).
      */
     val responseMode: ResponseMode
+
+    /**
+     * Режим системного промпта (простой, пошаговый, стандартный).
+     */
+    val systemPromptMode: SystemPromptMode
+
+    /**
+     * Включение режима экспертов.
+     */
+    val expertsEnabled: Boolean
     
     /**
      * Сохраняет API ключ (доступно на Android и iOS)
@@ -42,4 +52,14 @@ expect object PerplexityConfig {
      * Сохраняет режим ответов (доступно на Android и iOS)
      */
     fun setResponseMode(mode: ResponseMode)
+
+    /**
+     * Сохраняет режим системного промпта (доступно на Android и iOS)
+     */
+    fun setSystemPromptMode(mode: SystemPromptMode)
+
+    /**
+     * Сохраняет режим экспертов (доступно на Android и iOS)
+     */
+    fun setExpertsEnabled(enabled: Boolean)
 }

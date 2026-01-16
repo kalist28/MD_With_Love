@@ -21,11 +21,24 @@ data class PerplexityResponse(
     val type: String = "answer",
     val query: String,
     val answer: String,
+    val experts: List<ExpertAnswer> = emptyList(),
     val data: List<String> = emptyList(),
     val sources: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
     val category: String = "general",
     val timestamp: String = ""
+)
+
+/**
+ * Ответ эксперта в режиме групповых решений.
+ *
+ * @property name Имя или роль эксперта
+ * @property answer Ответ эксперта
+ */
+@Serializable
+data class ExpertAnswer(
+    val name: String,
+    val answer: String
 )
 
 /**

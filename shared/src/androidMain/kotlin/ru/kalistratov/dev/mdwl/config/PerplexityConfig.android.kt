@@ -14,8 +14,12 @@ actual object PerplexityConfig {
     private const val KEY_API_KEY = "api_key"
     private const val KEY_MODEL = "model"
     private const val KEY_RESPONSE_MODE = "response_mode"
+    private const val KEY_SYSTEM_PROMPT_MODE = "system_prompt_mode"
+    private const val KEY_EXPERTS_ENABLED = "experts_enabled"
     private const val DEFAULT_MODEL = "sonar"
     private const val DEFAULT_RESPONSE_MODE = "json"
+    private const val DEFAULT_SYSTEM_PROMPT_MODE = "default"
+    private const val DEFAULT_EXPERTS_ENABLED = "false"
     
     // Хранилище для Context (должен быть установлен при инициализации приложения)
     private var context: Context? = null
@@ -48,6 +52,8 @@ actual object PerplexityConfig {
             KEY_API_KEY -> "PERPLEXITY_API_KEY"
             KEY_MODEL -> "PERPLEXITY_MODEL"
             KEY_RESPONSE_MODE -> "PERPLEXITY_RESPONSE_MODE"
+            KEY_SYSTEM_PROMPT_MODE -> "PERPLEXITY_SYSTEM_PROMPT_MODE"
+            KEY_EXPERTS_ENABLED -> "PERPLEXITY_EXPERTS_ENABLED"
             else -> key
         }
         val envValue = System.getenv(envKey)
@@ -56,6 +62,10 @@ actual object PerplexityConfig {
         }
         
         return defaultValue
+    }
+
+    private fun getBoolean(key: String, defaultValue: Boolean): Boolean {
+        return getString(key, defaultValue.toString()).toBooleanStrictOrNull() ?: defaultValue
     }
     
     /**
@@ -93,8 +103,22 @@ actual object PerplexityConfig {
     actual val responseMode: ResponseMode
         get() = ResponseMode.fromId(getString(KEY_RESPONSE_MODE, DEFAULT_RESPONSE_MODE))
 
+    actual val systemPromptMode: SystemPromptMode
+        get() = SystemPromptMode.fromId(getString(KEY_SYSTEM_PROMPT_MODE, DEFAULT_SYSTEM_PROMPT_MODE))
+
+    actual val expertsEnabled: Boolean
+        get() = getBoolean(KEY_EXPERTS_ENABLED, DEFAULT_EXPERTS_ENABLED.toBoolean())
+
     actual fun setResponseMode(mode: ResponseMode) {
         getSharedPreferences()?.edit()?.putString(KEY_RESPONSE_MODE, mode.id)?.apply()
+    }
+
+    actual fun setSystemPromptMode(mode: SystemPromptMode) {
+        getSharedPreferences()?.edit()?.putString(KEY_SYSTEM_PROMPT_MODE, mode.id)?.apply()
+    }
+
+    actual fun setExpertsEnabled(enabled: Boolean) {
+        getSharedPreferences()?.edit()?.putString(KEY_EXPERTS_ENABLED, enabled.toString())?.apply()
     }
 }
 

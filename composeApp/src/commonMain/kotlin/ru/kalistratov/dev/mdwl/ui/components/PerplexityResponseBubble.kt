@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import ru.kalistratov.dev.mdwl.perplexity.ExpertAnswer
 import ru.kalistratov.dev.mdwl.perplexity.PerplexityResponse
 import ru.kalistratov.dev.mdwl.platform.openUrl
 
@@ -97,6 +98,11 @@ fun PerplexityResponseBubble(
                             )
                         }
                         
+                        // Ответы экспертов
+                        if (response.experts.isNotEmpty()) {
+                            ExpertsSection(experts = response.experts)
+                        }
+
                         // Дополнительные данные
                         if (response.data.isNotEmpty()) {
                             InfoSection(
@@ -145,6 +151,7 @@ fun PerplexityResponseBubble(
  */
 private fun hasAdditionalInfo(response: PerplexityResponse): Boolean {
     return response.query.isNotEmpty() ||
+            response.experts.isNotEmpty() ||
             response.data.isNotEmpty() ||
             response.tags.isNotEmpty() ||
             response.sources.isNotEmpty() ||
@@ -269,6 +276,51 @@ private fun TagsSection(
                         labelColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Секция с ответами экспертов.
+ */
+@Composable
+private fun ExpertsSection(
+    experts: List<ExpertAnswer>,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = "Ответы экспертов",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 8.dp)
+        )
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            experts.forEach { expert ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = expert.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        text = expert.answer,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
             }
         }
     }

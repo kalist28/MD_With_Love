@@ -15,6 +15,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import ru.kalistratov.dev.mdwl.config.PerplexityConfig
 import ru.kalistratov.dev.mdwl.config.ResponseMode
+import ru.kalistratov.dev.mdwl.config.SystemPromptMode
 import ru.kalistratov.dev.mdwl.perplexity.createPerplexityHttpClient
 
 /**
@@ -70,6 +71,11 @@ class PerplexityAPIService : IPerplexityAPIService {
           "type": "answer",
           "query": "original user query",
           "answer": "main answer to the question",
+          "experts": [
+            {"name": "Expert 1", "answer": "expert answer"},
+            {"name": "Expert 2", "answer": "expert answer"},
+            {"name": "Expert 3", "answer": "expert answer"}
+          ],
           "data": ["additional data item 1", "additional data item 2", ...],
           "sources": ["source1.com", "source2.com", ...],
           "tags": ["tag1", "tag2", ...],
@@ -80,6 +86,7 @@ class PerplexityAPIService : IPerplexityAPIService {
         Field descriptions for TYPE 2:
         - "query" (string): The original user's question exactly as asked
         - "answer" (string): The main comprehensive answer to the question
+        - "experts" (array of objects): Optional experts answers when requested (can be empty [])
         - "data" (array of strings): Additional relevant data items as an array of strings (can be empty [])
         - "sources" (array of strings): Information sources as an array of strings (can be empty [])
         - "tags" (array of strings): Relevant tags for categorizing and organizing the response (can be empty [])
@@ -123,6 +130,11 @@ class PerplexityAPIService : IPerplexityAPIService {
           "type": "answer",
           "query": "что такое искусственный интеллект",
           "answer": "Искусственный интеллект - это...",
+          "experts": [
+            {"name": "Инженер", "answer": "Техническое объяснение..."},
+            {"name": "Преподаватель", "answer": "Простыми словами..."},
+            {"name": "Практик", "answer": "Практические примеры..."}
+          ],
           "data": [
             "ИИ используется в различных областях",
             "Машинное обучение - подраздел ИИ"
@@ -168,6 +180,23 @@ class PerplexityAPIService : IPerplexityAPIService {
         Assistant: "What ingredients do you have on hand?"
         User: "Eggs, tomatoes, cheese"
         Assistant: "Here is a suitable dinner idea..."
+    """.trimIndent()
+
+    private val stepByStepInstruction = """
+        Provide a step-by-step solution.
+        If the answer contains steps, number them explicitly.
+    """.trimIndent()
+
+    private val expertsInstructionDialog = """
+        Provide THREE independent expert answers.
+        Label each answer as: "Expert 1:", "Expert 2:", "Expert 3:".
+        Do not merge the answers into one.
+    """.trimIndent()
+
+    private val expertsInstructionJson = """
+        If experts are requested, include the "experts" field with 3 items.
+        Each item must have "name" and "answer".
+        Keep the main "answer" as a concise summary.
     """.trimIndent()
 
     /**
@@ -475,17 +504,13 @@ class PerplexityAPIService : IPerplexityAPIService {
      */
     private fun validateMessageSequence(messages: List<ChatMessage>) {
         if (messages.isEmpty()) return
-        
-        // Первое сообщение должно быть system
-        if (messages.first().role != "system") {
-            println("Ошибка валидации: первое сообщение должно быть system, получено: ${messages.first().role}")
-        }
-        
-        // Проверяем чередование после system
-        var lastRole: String? = "system"
-        for (i in 1 until messages.size) {
+
+        // Проверяем чередование после system, если оно есть
+        val startIndex = if (messages.first().role == "system") 1 else 0
+        var lastRole: String? = if (startIndex == 1) "system" else null
+        for (i in startIndex until messages.size) {
             val currentRole = messages[i].role
-            if (lastRole == currentRole && currentRole != "system") {
+            if (lastRole != null && lastRole == currentRole && currentRole != "system") {
                 println("Ошибка валидации: обнаружены два сообщения подряд с ролью $currentRole на позициях ${i-1} и $i")
                 println("История сообщений:")
                 messages.forEachIndexed { index, msg ->
@@ -501,13 +526,16 @@ class PerplexityAPIService : IPerplexityAPIService {
         history: List<MessageHistoryItem>
     ): List<ChatMessage> {
         return mutableListOf<ChatMessage>().apply {
-            add(ChatMessage(role = "system", content = resolveSystemPrompt()))
+            val systemPrompt = resolveSystemPrompt()
+            if (systemPrompt.isNotBlank()) {
+                add(ChatMessage(role = "system", content = systemPrompt))
+            }
 
             // Добавляем историю, проверяя на дубликаты и правильное чередование
-            var lastRole: String? = "system"
+            var lastRole: String? = if (systemPrompt.isNotBlank()) "system" else null
             history.forEach { item ->
                 // Пропускаем дубликаты (два одинаковых сообщения подряд с одинаковой ролью)
-                if (lastRole == item.role && lastRole != "system") {
+                if (lastRole != null && lastRole == item.role && lastRole != "system") {
                     println("Предупреждение: пропущен дубликат сообщения с ролью ${item.role}")
                     return@forEach
                 }
@@ -522,7 +550,7 @@ class PerplexityAPIService : IPerplexityAPIService {
                 println("Ошибка: последнее сообщение в истории уже user. Это указывает на проблему в логике формирования истории.")
                 println("История: ${history.map { "${it.role}: ${it.content.take(50)}" }}")
             }
-            add(ChatMessage(role = "user", content = message))
+            add(ChatMessage(role = "user", content = resolveUserMessage(message)))
         }
     }
 
@@ -556,10 +584,55 @@ class PerplexityAPIService : IPerplexityAPIService {
     }
 
     private fun resolveSystemPrompt(): String {
-        return when (PerplexityConfig.responseMode) {
+        if (PerplexityConfig.systemPromptMode == SystemPromptMode.SIMPLE) {
+            return ""
+        }
+
+        val basePrompt = when (PerplexityConfig.responseMode) {
             ResponseMode.DIALOG -> dialogSystemPrompt
             ResponseMode.JSON -> jsonSystemPrompt
         }
+
+        val stepByStepPrompt = if (PerplexityConfig.systemPromptMode == SystemPromptMode.STEP_BY_STEP) {
+            appendInstruction(basePrompt, stepByStepInstruction)
+        } else {
+            basePrompt
+        }
+
+        if (!PerplexityConfig.expertsEnabled) {
+            return stepByStepPrompt
+        }
+
+        val expertsInstruction = when (PerplexityConfig.responseMode) {
+            ResponseMode.DIALOG -> expertsInstructionDialog
+            ResponseMode.JSON -> expertsInstructionJson
+        }
+
+        return appendInstruction(stepByStepPrompt, expertsInstruction)
+    }
+
+    private fun appendInstruction(basePrompt: String, instruction: String): String {
+        return buildString {
+            append(basePrompt)
+            if (basePrompt.isNotBlank()) {
+                append("\n\n")
+            }
+            append(instruction)
+        }
+    }
+
+    private fun resolveUserMessage(message: String): String {
+        if (PerplexityConfig.systemPromptMode != SystemPromptMode.SIMPLE) {
+            return message
+        }
+        if (!PerplexityConfig.expertsEnabled) {
+            return message
+        }
+        val expertsInstruction = when (PerplexityConfig.responseMode) {
+            ResponseMode.DIALOG -> expertsInstructionDialog
+            ResponseMode.JSON -> expertsInstructionJson
+        }
+        return appendInstruction(expertsInstruction, message)
     }
 
     private fun extractDeltaContent(jsonElement: JsonElement): String? {

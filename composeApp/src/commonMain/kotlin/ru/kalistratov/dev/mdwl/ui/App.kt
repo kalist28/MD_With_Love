@@ -7,6 +7,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import ru.kalistratov.dev.mdwl.config.ResponseMode
+import ru.kalistratov.dev.mdwl.config.SystemPromptMode
 import ru.kalistratov.dev.mdwl.ui.chat.ChatScreen
 import ru.kalistratov.dev.mdwl.ui.settings.SettingsScreen
 import ru.kalistratov.dev.mdwl.ui.theme.MdwlTheme
@@ -23,6 +24,8 @@ fun App(
     var showSettings by remember { mutableStateOf(false) }
     var currentApiKey by remember { mutableStateOf("") }
     var currentResponseMode by remember { mutableStateOf(ResponseMode.JSON) }
+    var currentSystemPromptMode by remember { mutableStateOf(SystemPromptMode.DEFAULT) }
+    var currentExpertsEnabled by remember { mutableStateOf(false) }
 
     // Пытаемся получить текущий API ключ
     LaunchedEffect(Unit) {
@@ -42,6 +45,18 @@ fun App(
             ru.kalistratov.dev.mdwl.config.PerplexityConfig.responseMode
         } catch (e: Exception) {
             ResponseMode.JSON
+        }
+
+        currentSystemPromptMode = try {
+            ru.kalistratov.dev.mdwl.config.PerplexityConfig.systemPromptMode
+        } catch (e: Exception) {
+            SystemPromptMode.DEFAULT
+        }
+
+        currentExpertsEnabled = try {
+            ru.kalistratov.dev.mdwl.config.PerplexityConfig.expertsEnabled
+        } catch (e: Exception) {
+            false
         }
     }
 
@@ -67,6 +82,24 @@ fun App(
                         currentResponseMode = mode
                         try {
                             ru.kalistratov.dev.mdwl.config.PerplexityConfig.setResponseMode(mode)
+                        } catch (e: Exception) {
+                            // Игнорируем ошибки на iOS или если метод не доступен
+                        }
+                    },
+                    currentSystemPromptMode = currentSystemPromptMode,
+                    onSystemPromptModeChange = { mode ->
+                        currentSystemPromptMode = mode
+                        try {
+                            ru.kalistratov.dev.mdwl.config.PerplexityConfig.setSystemPromptMode(mode)
+                        } catch (e: Exception) {
+                            // Игнорируем ошибки на iOS или если метод не доступен
+                        }
+                    },
+                    expertsEnabled = currentExpertsEnabled,
+                    onExpertsEnabledChange = { enabled ->
+                        currentExpertsEnabled = enabled
+                        try {
+                            ru.kalistratov.dev.mdwl.config.PerplexityConfig.setExpertsEnabled(enabled)
                         } catch (e: Exception) {
                             // Игнорируем ошибки на iOS или если метод не доступен
                         }
