@@ -11,6 +11,17 @@ import kotlinx.coroutines.launch
 import ru.kalistratov.dev.mdwl.perplexity.IPerplexityAPIService
 import ru.kalistratov.dev.mdwl.perplexity.PerplexityResponse
 
+private const val SENIOR_PROMPT_LABEL = "Senior Kotlin developer"
+private const val JUNIOR_PROMPT_LABEL = "Junior Kotlin developer"
+
+private fun promptLabelForCount(userMessageCount: Int): String {
+    return if (userMessageCount < 2) {
+        SENIOR_PROMPT_LABEL
+    } else {
+        JUNIOR_PROMPT_LABEL
+    }
+}
+
 /**
  * Модель данных для сообщения в чате
  */
@@ -29,7 +40,9 @@ data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
-    val inputText: String = ""
+    val inputText: String = "",
+    val userMessageCount: Int = 0,
+    val currentSystemPromptLabel: String = SENIOR_PROMPT_LABEL
 )
 
 /**
@@ -57,7 +70,11 @@ class ChatViewModel(
     fun sendMessage() {
         val currentText = _uiState.value.inputText.trim()
         if (currentText.isEmpty() || _uiState.value.isLoading) return
-        
+        val currentCount = _uiState.value.userMessageCount
+        val systemPromptLabel = promptLabelForCount(currentCount)
+        val nextCount = currentCount + 1
+        val nextPromptLabel = promptLabelForCount(nextCount)
+
         // Добавляем сообщение пользователя
         val userMessage = ChatMessage(
             id = generateMessageId(),
@@ -70,13 +87,18 @@ class ChatViewModel(
             messages = updatedMessages,
             inputText = "",
             isLoading = true,
-            error = null
+            error = null,
+            userMessageCount = nextCount,
+            currentSystemPromptLabel = nextPromptLabel
         )
         
         // Отправляем запрос к Perplexity API
         viewModelScope.launch {
             try {
-                val response = perplexityService.getResponse(currentText)
+                val response = perplexityService.getResponse(
+                    message = currentText,
+                    systemPromptLabel = systemPromptLabel
+                )
                 
                 if (response != null) {
                     // Пытаемся распарсить JSON ответ в структурированный объект

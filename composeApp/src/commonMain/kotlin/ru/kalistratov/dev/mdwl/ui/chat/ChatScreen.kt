@@ -61,6 +61,15 @@ fun ChatScreen(
                 titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
             )
         )
+
+        Text(
+            text = "Текущий промпт: ${uiState.currentSystemPromptLabel}",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+        )
         
         // Список сообщений
         LazyColumn(

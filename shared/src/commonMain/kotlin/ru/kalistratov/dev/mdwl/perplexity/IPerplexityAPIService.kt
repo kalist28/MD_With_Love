@@ -18,11 +18,15 @@ interface IPerplexityAPIService {
      * Perplexity автоматически выполняет веб-поиск для получения актуальной информации.
      * 
      * @param message Текст сообщения от пользователя
+     * @param systemPromptLabel Дополнительная роль для системного промпта (например, Senior Kotlin developer)
      * @return Ответ от AI модели или null в случае ошибки
      * 
      * @see <a href="https://docs.perplexity.ai/grounded-llm/chat-completions-sdk">Perplexity API - Chat Completions</a>
      */
-    suspend fun getResponse(message: String): String?
+    suspend fun getResponse(
+        message: String,
+        systemPromptLabel: String? = null
+    ): String?
 
     /**
      * Парсит JSON строку в объект PerplexityResponse.
